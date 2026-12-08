@@ -263,6 +263,9 @@ export default function Play({ state, refresh, live }: Props) {
   }, [g.status, g.pending, phase, owners, mine, sel, reach, target]);
 
   const shown = frozen ?? owners;
+  // dok se kocke vrte, desni panel ne otkriva rezultat
+  const rolling = frozen !== null && roll !== null;
+  const hiddenEvent = rolling ? roll.result?.id : undefined;
   const selectedCards = state.cards.filter((c) => picked.includes(c.id));
   const canTrade = myTurn && (phase === 'reinforce' || (phase === 'attack' && state.cards.length >= 5));
   const info = sel !== null ? { t: TERRITORIES[sel], o: owners.get(sel)! } : null;
@@ -479,7 +482,14 @@ export default function Play({ state, refresh, live }: Props) {
             {error && <p className="error">{error}</p>}
           </div>
 
-          {lastAttack && (
+          {rolling ? (
+            <div className="card dice-card">
+              <div className="card-title">
+                {ownerOf(roll.seat)?.name}: {territoryName(roll.from)} → {territoryName(roll.to)}
+              </div>
+              <p className="muted small">Kocke se bacaju…</p>
+            </div>
+          ) : lastAttack && (
             <div className="card dice-card">
               <div className="card-title">
                 {ownerOf(lastAttack.seat)?.name}: {territoryName(lastAttack.from)} → {territoryName(lastAttack.to)}
@@ -567,7 +577,7 @@ export default function Play({ state, refresh, live }: Props) {
             <ul className="log">
               {state.events
                 .map((e) => ({ e, text: eventText(e, state.players) }))
-                .filter((x) => x.text)
+                .filter((x) => x.text && x.e.id !== hiddenEvent)
                 .slice(0, 25)
                 .map(({ e, text }) => {
                   const p = ownerOf(e.seat);

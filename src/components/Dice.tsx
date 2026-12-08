@@ -16,6 +16,7 @@ export function Die({ value, kind, className = '' }: { value: number; kind: 'a' 
 }
 
 export type AttackResult = {
+  id?: number;
   from: number;
   to: number;
   won: boolean;
@@ -36,7 +37,7 @@ export type Roll = {
   result: AttackResult | null;
 };
 
-const MIN_ROLL_MS = 5000; // kocke se vrte najmanje ovoliko
+const MIN_ROLL_MS = 3000; // kocke se vrte najmanje ovoliko
 const SHOW_MS = 10000; // rezultat ostaje na ekranu
 const GIVE_UP_MS = 20000; // ako rezultat nikad ne stigne
 
