@@ -30,6 +30,24 @@ writeFileSync(
     '',
   ].join('\n'),
 );
+// Usklađivanje mape u bazi s src/lib/map.ts bez brisanja igara (npr. kad se promijene susjedi).
+writeFileSync(
+  new URL('../supabase/migrations/0004_sync_map.sql', import.meta.url),
+  [
+    '-- 0004: usklađuje oblasti i susjede u bazi sa src/lib/map.ts. NE briše igre; može se pokretati više puta.',
+    '-- Generisano skriptom scripts/gen-map-sql.ts. Pokreni u Supabase → SQL Editor kad server javlja',
+    '-- „Teritorije nisu susjedne.” za teritorije koje su na mapi susjedne.',
+    'begin;',
+    'insert into public.map_regions (id, name, bonus) values',
+    REGIONS.map((r) => `  (${r.id}, ${q(r.name)}, ${r.bonus})`).join(',\n'),
+    'on conflict (id) do update set name = excluded.name, bonus = excluded.bonus;',
+    'insert into public.map_territories (id, region, name, neighbors) values',
+    TERRITORIES.map((t) => `  (${t.id}, ${t.region}, ${q(t.name)}, '{${t.neighbors.join(',')}}')`).join(',\n'),
+    'on conflict (id) do update set region = excluded.region, name = excluded.name, neighbors = excluded.neighbors;',
+    'commit;',
+    '',
+  ].join('\n'),
+);
 const schema = readFileSync(new URL('../supabase/migrations/0001_strat.sql', import.meta.url), 'utf8');
 writeFileSync(
   new URL('../supabase/setup.sql', import.meta.url),

@@ -47,9 +47,10 @@ src/components/Board.tsx        SVG mapa
 supabase/migrations/0001_strat.sql   tabele, RLS i sva pravila (funkcije game_*)
 supabase/migrations/0002_map.sql     mapa (generisano)
 supabase/migrations/0003_world_map.sql  prelazak postojeće baze na mapu svijeta (generisano)
+supabase/migrations/0004_sync_map.sql   usklađivanje susjeda u bazi s mapom, bez brisanja igara (generisano)
 supabase/setup.sql                   0001 + 0002 u jednom fajlu za SQL Editor
 scripts/import-svg-map.ts       generiše src/lib/map-shapes.ts iz assets/world-map.svg
-scripts/gen-map-sql.ts          generiše 0002, 0003 i setup.sql iz src/lib/map.ts
+scripts/gen-map-sql.ts          generiše 0002, 0003, 0004 i setup.sql iz src/lib/map.ts
 scripts/test-db.mjs             test baze: botovi odigraju cijele partije na PGlite-u
 ```
 
@@ -61,8 +62,10 @@ npm run dev                     # http://localhost:3000
 npm run typecheck
 npm run test:db                 # pravila igre na Postgresu u memoriji (PGlite), bez Supabase-a
 npm run map:import              # poslije izmjene assets/world-map.svg: obnovi src/lib/map-shapes.ts
-npm run gen:sql                 # poslije izmjene mape: obnovi 0002, 0003 i setup.sql
+npm run gen:sql                 # poslije izmjene mape: obnovi 0002, 0003, 0004 i setup.sql
 ```
 Izmjena pravila na već postavljenoj bazi: napiši novu migraciju (`0004_….sql`) i pokreni je u SQL Editoru. `setup.sql` je samo za praznu bazu.
 
 **Prelazak na mapu svijeta:** ako je baza postavljena prije ove mape, u SQL Editoru pokreni [`supabase/migrations/0003_world_map.sql`](supabase/migrations/0003_world_map.sql). Ona briše sve postojeće igre (bile su na staroj mapi) i upisuje novu mapu.
+
+**Server javlja „Teritorije nisu susjedne.” za susjedne teritorije:** susjedi u bazi nisu isti kao u `src/lib/map.ts`. U SQL Editoru pokreni [`supabase/migrations/0004_sync_map.sql`](supabase/migrations/0004_sync_map.sql) — ne briše igre.
