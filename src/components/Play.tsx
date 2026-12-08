@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { REGIONS, TERRITORIES, reachable } from '@/lib/map';
 import {
   CARD_SYMBOLS,
@@ -15,6 +15,7 @@ import {
   type GameState,
 } from '@/lib/game';
 import Board, { type Mark } from './Board';
+import { Die, DiceOverlay, type AttackResult, type Roll } from './Dice';
 
 type Props = { state: GameState; refresh: () => Promise<void>; live: boolean };
 
@@ -23,17 +24,6 @@ const STEPS: { key: 'reinforce' | 'attack' | 'fortify'; label: string }[] = [
   { key: 'attack', label: 'Napad' },
   { key: 'fortify', label: 'Premještanje' },
 ];
-
-function Die({ value, kind }: { value: number; kind: 'a' | 'd' }) {
-  const pips: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-  return (
-    <span className={`die ${kind}`} aria-label={String(value)}>
-      {Array.from({ length: 9 }, (_, i) => (
-        <i key={i} className={pips[value]?.includes(i) ? 'pip' : ''} />
-      ))}
-    </span>
-  );
-}
 
 function useClock(state: GameState) {
   const offset = useRef(0);
@@ -81,6 +71,15 @@ export default function Play({ state, refresh, live }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [roll, setRoll] = useState<Roll | null>(null);
+  // dok se kocke vrte, mapa pokazuje stanje prije napada
+  const [frozen, setFrozen] = useState<typeof owners | null>(null);
+  const prevOwners = useRef(owners);
+  useEffect(() => {
+    prevOwners.current = owners;
+  }, [owners]);
+  const closeRoll = useCallback(() => (setRoll(null), setFrozen(null)), []);
+  const unfreeze = useCallback(() => setFrozen(null), []);
 
   // novi potez ili faza: poništi izbor
   useEffect(() => {
@@ -153,8 +152,26 @@ export default function Play({ state, refresh, live }: Props) {
         if (sel === null) return setHint('Prvo izaberi svoju teritoriju s koje napadaš.');
         if (!TERRITORIES[sel].neighbors.includes(id)) return setHint(`${territoryName(id)} nije susjed teritorije ${territoryName(sel)}.`);
         const from = sel;
+        const fromArmies = owners.get(from)!.armies;
+        setFrozen(owners);
+        setRoll({
+          key: Date.now(),
+          from,
+          to: id,
+          nA: Math.max(1, Math.min(blitz ? 3 : dice, fromArmies - 1)),
+          nD: Math.max(1, Math.min(2, o.armies)),
+          seat: state.me,
+          defender: o.owner,
+          result: null,
+        });
         void act('attack', async () => {
-          await rpc('game_attack', { p_game: g.id, p_from: from, p_to: id, p_dice: dice, p_blitz: blitz });
+          try {
+            await rpc('game_attack', { p_game: g.id, p_from: from, p_to: id, p_dice: dice, p_blitz: blitz });
+          } catch (e) {
+            setRoll(null);
+            setFrozen(null);
+            throw e;
+          }
         });
         return;
       }
@@ -170,7 +187,7 @@ export default function Play({ state, refresh, live }: Props) {
         setTarget(null);
       }
     },
-    [busy, owners, myTurn, phase, mine, me.cards, amount, g.reinforcements, g.id, act, sel, dice, blitz, reach],
+    [busy, owners, myTurn, phase, mine, me.cards, amount, g.reinforcements, g.id, act, sel, dice, blitz, reach, state.me],
   );
 
   // zadnji napad u ovom potezu (strelica na mapi i kocke)
@@ -178,7 +195,7 @@ export default function Play({ state, refresh, live }: Props) {
     for (const e of state.events) {
       if (e.kind === 'turn') break;
       if (e.kind === 'attack') {
-        const d = e.data as { from: number; to: number; won: boolean; al: number; dl: number; last: { a: number[]; d: number[] }; rounds: number; def: number | null };
+        const d = e.data as AttackResult & { def: number | null };
         return { ...d, seat: e.seat, id: e.id };
       }
     }
@@ -196,6 +213,30 @@ export default function Play({ state, refresh, live }: Props) {
     } else if ((owners.get(lastAttack.from)?.armies ?? 0) < 2) setSel(null);
     // samo kad stigne novi napad (namjerno bez ostalih zavisnosti)
   }, [lastAttack?.id, phase]);
+  // animacija kocki: novi napad (moj ili tuđi) ide na sredinu ekrana
+  const seenAttack = useRef(lastAttack?.id);
+  // layout efekat: novo stanje mape se ne iscrta prije nego što se zamrzne
+  useLayoutEffect(() => {
+    if (!lastAttack || lastAttack.id === seenAttack.current) return;
+    seenAttack.current = lastAttack.id;
+    const mineWaiting = roll && roll.result === null && roll.from === lastAttack.from && roll.to === lastAttack.to;
+    if (!mineWaiting) setFrozen(prevOwners.current);
+    setRoll(
+      mineWaiting
+        ? { ...roll, result: lastAttack }
+        : {
+            key: lastAttack.id,
+            from: lastAttack.from,
+            to: lastAttack.to,
+            nA: lastAttack.last.a.length,
+            nD: lastAttack.last.d.length,
+            seat: lastAttack.seat,
+            defender: lastAttack.def,
+            result: lastAttack,
+          },
+    );
+  }, [lastAttack, roll]);
+
   // poslije osvajanja ostaje izabrana nova teritorija ako može dalje napadati (efekt iznad)
 
   const marks = useMemo(() => {
@@ -221,6 +262,7 @@ export default function Play({ state, refresh, live }: Props) {
     return m;
   }, [g.status, g.pending, phase, owners, mine, sel, reach, target]);
 
+  const shown = frozen ?? owners;
   const selectedCards = state.cards.filter((c) => picked.includes(c.id));
   const canTrade = myTurn && (phase === 'reinforce' || (phase === 'attack' && state.cards.length >= 5));
   const info = sel !== null ? { t: TERRITORIES[sel], o: owners.get(sel)! } : null;
@@ -240,6 +282,7 @@ export default function Play({ state, refresh, live }: Props) {
 
   return (
     <div className="play">
+      {roll && <DiceOverlay key={roll.key} roll={roll} players={state.players} onClose={closeRoll} onSettled={unfreeze} />}
       <header className="topbar">
         <a href="/" className="brand small">
           <span className="brand-mark" aria-hidden>⬢</span> Strat
@@ -280,11 +323,17 @@ export default function Play({ state, refresh, live }: Props) {
 
       <div className="play-body">
         <section className="board-wrap">
-          <Board owners={owners} players={state.players} marks={marks} lastAttack={lastAttack} onPick={onPick} />
+          <Board
+            owners={shown}
+            players={state.players}
+            marks={marks}
+            lastAttack={frozen && roll ? { from: roll.from, to: roll.to, won: false } : lastAttack}
+            onPick={onPick}
+          />
           <div className="legend">
             {REGIONS.map((r) => {
               const all = TERRITORIES.filter((t) => t.region === r.id);
-              const holder = all.every((t) => owners.get(t.id)?.owner === owners.get(all[0].id)?.owner) ? ownerOf(owners.get(all[0].id)?.owner ?? null) : undefined;
+              const holder = all.every((t) => shown.get(t.id)?.owner === shown.get(all[0].id)?.owner) ? ownerOf(shown.get(all[0].id)?.owner ?? null) : undefined;
               return (
                 <span key={r.id} className="region-chip">
                   <i style={{ background: r.tint }} /> {r.name} <b>+{r.bonus}</b>

@@ -506,11 +506,57 @@ input[type='range'] {
   position: sticky;
   top: 70px;
 }
+.board-view {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+}
 .board {
   width: 100%;
   height: auto;
   display: block;
   user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+.board.dragging {
+  cursor: grabbing;
+}
+.board.dragging .terr.clickable {
+  cursor: grabbing;
+}
+.zoom-controls {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 34, 0.85);
+  backdrop-filter: blur(6px);
+}
+.zoom-controls button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.zoom-controls button + button {
+  border-top: 1px solid var(--line);
+}
+.zoom-controls button:hover {
+  background: var(--bg2);
+  color: var(--accent);
 }
 .legend {
   margin-top: 0.5rem;
@@ -737,6 +783,170 @@ input[type='range'] {
   }
 }
 
+/* animacija kocki na sredini ekrana */
+.dice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 9, 14, 0.55);
+  backdrop-filter: blur(2px);
+  animation: fade-in 0.15s ease-out;
+  cursor: pointer;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.dice-panel {
+  cursor: default;
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  padding: 1.4rem 1.8rem 1.1rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  min-width: min(520px, 92vw);
+  max-width: 94vw;
+  animation: pop-in 0.22s cubic-bezier(0.2, 1.4, 0.5, 1);
+  transition: border-color 0.3s;
+}
+.dice-panel.won {
+  border-color: var(--accent);
+}
+@keyframes pop-in {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+.dice-sides {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4rem;
+}
+.side-col {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  flex: 1;
+}
+.side-name {
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+.side-terr {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 0.3rem;
+  text-align: center;
+}
+.dice-line {
+  display: flex;
+  gap: 0.55rem;
+  min-height: 64px;
+}
+.vs.big {
+  font-size: 1.8rem;
+  color: var(--accent);
+}
+.dice-overlay .die {
+  width: 60px;
+  height: 60px;
+  padding: 9px;
+  border-radius: 13px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+  animation: none;
+  transition: opacity 0.25s, box-shadow 0.25s, transform 0.25s;
+}
+.dice-overlay .die i {
+  margin: 3px;
+}
+.dice-overlay .die.tumbling {
+  animation: tumble 0.36s linear infinite;
+}
+.dice-overlay .die.tumbling:nth-child(2) {
+  animation-duration: 0.31s;
+  animation-direction: reverse;
+}
+.dice-overlay .die.tumbling:nth-child(3) {
+  animation-duration: 0.42s;
+}
+.dice-overlay .die.win,
+.dice-overlay .die.lose,
+.dice-overlay .die.idle {
+  animation: land 0.35s cubic-bezier(0.2, 1.5, 0.5, 1);
+}
+.dice-overlay .die.win {
+  box-shadow: 0 0 0 3px var(--ok), 0 0 18px rgba(95, 207, 128, 0.55);
+}
+.dice-overlay .die.lose {
+  opacity: 0.4;
+  transform: scale(0.9);
+}
+.dice-overlay .die.idle {
+  opacity: 0.6;
+}
+@keyframes tumble {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-10px) rotate(90deg);
+  }
+  50% {
+    transform: translateY(0) rotate(180deg);
+  }
+  75% {
+    transform: translateY(-6px) rotate(270deg);
+  }
+  100% {
+    transform: translateY(0) rotate(360deg);
+  }
+}
+@keyframes land {
+  from {
+    transform: scale(1.25) rotate(-12deg);
+  }
+}
+.loss {
+  font-weight: 800;
+  font-size: 1.3rem;
+  color: var(--danger);
+  animation: pop-in 0.3s ease-out;
+}
+.dice-verdict {
+  margin-top: 1rem;
+  text-align: center;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.dice-panel.won .dice-verdict {
+  color: var(--accent);
+}
+.dice-verdict small {
+  color: var(--muted);
+  font-weight: 500;
+}
+@media (max-width: 520px) {
+  .dice-overlay .die {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+  }
+  .dice-overlay .die i {
+    margin: 2px;
+  }
+  .dice-sides {
+    gap: 0.6rem;
+  }
+  .dice-panel {
+    padding: 1rem;
+  }
+}
+
 .cards {
   display: flex;
   flex-wrap: wrap;
@@ -848,11 +1058,6 @@ input[type='range'] {
   .board-wrap {
     position: static;
     padding: 0.3rem;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .board {
-    min-width: 900px;
   }
   .topbar {
     gap: 0.5rem;

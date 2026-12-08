@@ -1,0 +1,137 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { COLORS, NEUTRAL, territoryName, type Player } from '@/lib/game';
+
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
+export function Die({ value, kind, className = '' }: { value: number; kind: 'a' | 'd'; className?: string }) {
+  return (
+    <span className={`die ${kind} ${className}`} aria-label={String(value)}>
+      {Array.from({ length: 9 }, (_, i) => (
+        <i key={i} className={PIPS[value]?.includes(i) ? 'pip' : ''} />
+      ))}
+    </span>
+  );
+}
+
+export type AttackResult = {
+  from: number;
+  to: number;
+  won: boolean;
+  al: number;
+  dl: number;
+  rounds: number;
+  last: { a: number[]; d: number[] };
+};
+
+export type Roll = {
+  key: number;
+  from: number;
+  to: number;
+  nA: number;
+  nD: number;
+  seat: number | null;
+  defender: number | null;
+  result: AttackResult | null;
+};
+
+const MIN_ROLL_MS = 1100; // kocke se vrte najmanje ovoliko
+const SHOW_MS = 2600; // rezultat ostaje na ekranu
+const GIVE_UP_MS = 10000; // ako rezultat nikad ne stigne
+
+const rnd = () => 1 + Math.floor(Math.random() * 6);
+
+export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll; players: Player[]; onClose: () => void; onSettled?: () => void }) {
+  const [faces, setFaces] = useState(() => ({ a: Array.from({ length: roll.nA }, rnd), d: Array.from({ length: roll.nD }, rnd) }));
+  const [minDone, setMinDone] = useState(false);
+  const settled = minDone && roll.result !== null;
+
+  useEffect(() => {
+    const t = setTimeout(() => setMinDone(true), MIN_ROLL_MS);
+    const g = setTimeout(onClose, GIVE_UP_MS);
+    return () => (clearTimeout(t), clearTimeout(g));
+  }, [onClose]);
+
+  useEffect(() => {
+    if (settled) return;
+    const nA = roll.result?.last.a.length ?? roll.nA;
+    const nD = roll.result?.last.d.length ?? roll.nD;
+    const t = setInterval(() => setFaces({ a: Array.from({ length: nA }, rnd), d: Array.from({ length: nD }, rnd) }), 90);
+    return () => clearInterval(t);
+  }, [settled, roll.result, roll.nA, roll.nD]);
+
+  useEffect(() => {
+    if (!settled) return;
+    onSettled?.();
+    const t = setTimeout(onClose, SHOW_MS);
+    return () => clearTimeout(t);
+  }, [settled, onClose, onSettled]);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+
+  const r = roll.result;
+  const a = settled ? [...r!.last.a].sort((x, y) => y - x) : faces.a;
+  const d = settled ? [...r!.last.d].sort((x, y) => y - x) : faces.d;
+  const pairs = Math.min(a.length, d.length);
+  const outcome = (side: 'a' | 'd', i: number) => {
+    if (!settled || i >= pairs) return settled ? 'idle' : 'tumbling';
+    const aWins = a[i] > d[i];
+    return (side === 'a') === aWins ? 'win' : 'lose';
+  };
+
+  const pl = (seat: number | null) => players.find((p) => p.seat === seat);
+  const att = pl(roll.seat);
+  const def = pl(roll.defender);
+  const col = (p?: Player) => (p ? COLORS[p.color].fill : NEUTRAL);
+
+  return (
+    <div className="dice-overlay" onClick={onClose} role="dialog" aria-live="polite" aria-label="Bacanje kocki">
+      <div className={`dice-panel ${settled ? (r!.won ? 'won' : 'done') : ''}`} onClick={(e) => e.stopPropagation()}>
+        <div className="dice-sides">
+          <div className="side-col">
+            <div className="side-name" style={{ color: col(att) }}>
+              {att?.name ?? 'Napadač'}
+            </div>
+            <div className="side-terr">{territoryName(roll.from)}</div>
+            <div className="dice-line">
+              {a.map((v, i) => (
+                <Die key={`${settled}-${i}`} value={v} kind="a" className={outcome('a', i)} />
+              ))}
+            </div>
+            {settled && <div className="loss">{r!.al > 0 ? `−${r!.al}` : '0'}</div>}
+          </div>
+          <span className="vs big">⚔</span>
+          <div className="side-col">
+            <div className="side-name" style={{ color: col(def) }}>
+              {def?.name ?? 'Neutralno'}
+            </div>
+            <div className="side-terr">{territoryName(roll.to)}</div>
+            <div className="dice-line">
+              {d.map((v, i) => (
+                <Die key={`${settled}-${i}`} value={v} kind="d" className={outcome('d', i)} />
+              ))}
+            </div>
+            {settled && <div className="loss">{r!.dl > 0 ? `−${r!.dl}` : '0'}</div>}
+          </div>
+        </div>
+        <div className="dice-verdict">
+          {!settled
+            ? 'Bacanje…'
+            : r!.won
+              ? `Osvojeno: ${territoryName(roll.to)}!`
+              : r!.al > r!.dl
+                ? 'Branilac je odbio napad.'
+                : r!.al < r!.dl
+                  ? 'Napadač dobija bacanje.'
+                  : 'Neriješeno — obje strane gube.'}
+          {settled && r!.rounds > 1 && <small> · {r!.rounds} bacanja (prikazano zadnje)</small>}
+        </div>
+      </div>
+    </div>
+  );
+}
