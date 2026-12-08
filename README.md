@@ -43,12 +43,15 @@ src/components/Home.tsx         početna (nova igra, ulazak po kodu, moje igre, 
 src/components/GameScreen.tsx   ulazak u igru po linku, Realtime praćenje
 src/components/Lobby.tsx        predvorje (igrači, boje, link, pokretanje)
 src/components/Play.tsx         igra (faze, kocke, karte, igrači, dešavanja)
-src/components/Board.tsx        SVG mapa
+src/components/Board.tsx        SVG mapa (zumiranje, pomjeranje, tenkići)
+src/components/Dice.tsx         animacija kocki na sredini ekrana
+src/components/Mission.tsx      tajni zadatak (izvlačenje na početku, kartica s napretkom)
 supabase/migrations/0001_strat.sql   tabele, RLS i sva pravila (funkcije game_*)
 supabase/migrations/0002_map.sql     mapa (generisano)
 supabase/migrations/0003_world_map.sql  prelazak postojeće baze na mapu svijeta (generisano)
 supabase/migrations/0004_sync_map.sql   usklađivanje susjeda u bazi s mapom, bez brisanja igara (generisano)
-supabase/setup.sql                   0001 + 0002 u jednom fajlu za SQL Editor
+supabase/migrations/0005_missions.sql   tajni zadaci (podjela na početku, provjera pobjede)
+supabase/setup.sql                   0001 + 0002 + 0005 u jednom fajlu za SQL Editor
 scripts/import-svg-map.ts       generiše src/lib/map-shapes.ts iz assets/world-map.svg
 scripts/gen-map-sql.ts          generiše 0002, 0003, 0004 i setup.sql iz src/lib/map.ts
 scripts/test-db.mjs             test baze: botovi odigraju cijele partije na PGlite-u
@@ -64,8 +67,10 @@ npm run test:db                 # pravila igre na Postgresu u memoriji (PGlite),
 npm run map:import              # poslije izmjene assets/world-map.svg: obnovi src/lib/map-shapes.ts
 npm run gen:sql                 # poslije izmjene mape: obnovi 0002, 0003, 0004 i setup.sql
 ```
-Izmjena pravila na već postavljenoj bazi: napiši novu migraciju (`0004_….sql`) i pokreni je u SQL Editoru. `setup.sql` je samo za praznu bazu.
+Izmjena pravila na već postavljenoj bazi: napiši novu migraciju (`0006_….sql`) i pokreni je u SQL Editoru. `setup.sql` je samo za praznu bazu.
 
 **Prelazak na mapu svijeta:** ako je baza postavljena prije ove mape, u SQL Editoru pokreni [`supabase/migrations/0003_world_map.sql`](supabase/migrations/0003_world_map.sql). Ona briše sve postojeće igre (bile su na staroj mapi) i upisuje novu mapu.
 
 **Server javlja „Teritorije nisu susjedne.” za susjedne teritorije:** susjedi u bazi nisu isti kao u `src/lib/map.ts`. U SQL Editoru pokreni [`supabase/migrations/0004_sync_map.sql`](supabase/migrations/0004_sync_map.sql) — ne briše igre.
+
+**Tajni zadaci:** na bazi postavljenoj prije zadataka u SQL Editoru pokreni [`supabase/migrations/0005_missions.sql`](supabase/migrations/0005_missions.sql). Ne briše igre; igre u toku odmah dobiju zadatke. Svaki igrač na početku izvuče zadatak (kontinenti, 24 teritorije, 18 teritorija s 2 armije ili uništenje druge boje) i pobjeđuje čim ga ispuni na svom potezu; i dalje pobjeđuje i onaj ko ostane jedini u igri.

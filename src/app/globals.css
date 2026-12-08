@@ -237,6 +237,20 @@ input[type='range'] {
   font-weight: 700;
   margin-bottom: 0.6rem;
 }
+.link-btn {
+  float: right;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0;
+}
+.link-btn:hover {
+  color: var(--accent);
+}
 
 .brand {
   display: inline-flex;
@@ -780,6 +794,134 @@ input[type='range'] {
   from {
     transform: rotate(-25deg) scale(0.7);
     opacity: 0;
+  }
+}
+
+/* tajni zadatak */
+.mission-side {
+  border-color: rgba(217, 180, 90, 0.45);
+}
+.mission-text {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+.mission-text.struck {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.mission-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.mission-steps li.done {
+  color: var(--ok);
+}
+.all-missions {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 1rem;
+  display: grid;
+  gap: 0.35rem;
+  text-align: left;
+  font-size: 0.88rem;
+}
+.all-missions li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+.mission-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 9, 14, 0.7);
+  backdrop-filter: blur(3px);
+  animation: fade-in 0.2s ease-out;
+}
+.mission-stage {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  text-align: center;
+  max-width: 92vw;
+}
+.mission-stage h2 {
+  margin: 0;
+}
+.mission-card {
+  width: 260px;
+  height: 360px;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(0.3, 1.3, 0.5, 1);
+  perspective: 1000px;
+}
+.mission-card.shuffling {
+  animation: shuffle 0.35s ease-in-out infinite alternate;
+}
+.mission-card.open {
+  transform: rotateY(180deg);
+}
+.mission-card .face {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 1.4rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.mission-card .back {
+  background: repeating-linear-gradient(45deg, #24344a 0 12px, #1d2b3e 12px 24px);
+  border: 3px solid var(--accent);
+  color: var(--accent);
+}
+.mission-card .back span {
+  font-size: 5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.mission-card .back small {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+}
+.mission-card .front {
+  transform: rotateY(180deg);
+  background: linear-gradient(160deg, #f6ecd2, #e6d3a3);
+  color: #2a1f08;
+  border: 3px solid var(--accent);
+}
+.mission-card .front p {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.mission-card .front small {
+  color: #5c4a22;
+  font-size: 0.8rem;
+}
+.mission-icon {
+  font-size: 2.6rem;
+}
+@keyframes shuffle {
+  from {
+    transform: translateX(-14px) rotate(-4deg);
+  }
+  to {
+    transform: translateX(14px) rotate(4deg);
   }
 }
 

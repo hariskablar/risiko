@@ -33,6 +33,8 @@ await db.exec(SHIM);
 await db.exec(read('supabase/migrations/0001_strat.sql'));
 await db.exec(read('supabase/migrations/0002_map.sql'));
 await db.exec(read('supabase/migrations/0003_world_map.sql')); // prelazak postojeće baze na mapu svijeta
+await db.exec(read('supabase/migrations/0004_sync_map.sql'));
+await db.exec(read('supabase/migrations/0005_missions.sql')); // tajni zadaci
 // isto još jednom iz setup.sql na čistoj bazi, da se uhvati razlika
 {
   const db2 = await PGlite.create();
@@ -94,9 +96,31 @@ function verify(st, label) {
   }
   if (st.game.status === 'finished') {
     const alive = st.players.filter((p) => p.alive);
-    check(alive.length === 1 && alive[0].seat === st.game.winnerSeat, `${label}: jedan pobjednik`);
+    check(alive.some((p) => p.seat === st.game.winnerSeat), `${label}: pobjednik je živ`);
+    check(st.players.every((p) => typeof p.mission === 'number'), `${label}: na kraju se vide svi zadaci`);
+  } else {
+    check(st.players.every((p) => p.mission == null), `${label}: tuđi zadaci su skriveni`);
   }
+  check(st.mission && st.mission.id >= 0 && st.mission.id <= 13, `${label}: imam zadatak`);
   return owners;
+}
+
+// Provjera zadatka nezavisno od SQL-a (za kraj partije).
+function missionDone(st, seat, effective) {
+  const mine = st.territories.filter(([, o]) => o === seat);
+  const owns = (r) => MAP.filter((t) => t.region === r).every((t) => st.territories[t.id][1] === seat);
+  const third = (a, b) => REG.some((r) => r.id !== a && r.id !== b && owns(r.id));
+  switch (effective) {
+    case 0: return owns(2) && owns(1) && third(1, 2);
+    case 1: return owns(2) && owns(5) && third(2, 5);
+    case 2: return owns(0) && owns(3);
+    case 3: return owns(0) && owns(5);
+    case 4: return owns(4) && owns(1);
+    case 5: return owns(4) && owns(3);
+    case 6: return mine.length >= 24;
+    case 7: return mine.filter(([, , a]) => a >= 2).length >= 18;
+    default: return !st.players.find((p) => p.color === effective - 8).alive;
+  }
 }
 
 function expectedIncome(st, seat) {
@@ -130,10 +154,19 @@ async function playGame(nPlayers, opts = {}) {
   for (const p of st.players) check(p.armies === start, `početne armije ${p.armies} ≠ ${start}`);
 
   const bySeat = new Map();
+  const missions = new Map();
   for (const u of users) {
     const s = await state(u, game);
     bySeat.set(s.me, u);
+    missions.set(s.me, s.mission.id);
+    const myColor = s.players.find((p) => p.seat === s.me).color;
+    if (s.mission.id >= 8) {
+      check(s.mission.id - 8 !== myColor, 'zadatak nije uništiti samog sebe');
+      check(s.players.some((p) => p.color === s.mission.id - 8), 'meta zadatka je u igri');
+    }
+    check(s.mission.effective === s.mission.id, 'na početku važi izvučeni zadatak');
   }
+  check(new Set(missions.values()).size === nPlayers, 'svaki igrač ima drugi zadatak');
 
   let turns = 0;
   let actions = 0;
@@ -254,9 +287,17 @@ async function playGame(nPlayers, opts = {}) {
   }
 
   verify(st, 'kraj');
+  if (st.game.status === 'finished' && st.players.filter((p) => p.alive).length > 1) {
+    const w = await state(bySeat.get(st.game.winnerSeat), game);
+    check(missionDone(w, w.me, w.mission.effective), `pobjednik je ispunio zadatak ${w.mission.id}/${w.mission.effective}`);
+    const ev = w.events.find((e) => e.kind === 'won');
+    check(ev && ev.data.mission === w.mission.id, 'događaj pobjede nosi zadatak');
+    st.wonBy = `zadatak ${w.mission.id}${w.mission.effective !== w.mission.id ? ` → ${w.mission.effective}` : ''}`;
+  } else if (st.game.status === 'finished') st.wonBy = 'zadnji živ';
   console.log(
     `  ${nPlayers} igrača: ${st.game.status === 'finished' ? `pobijedio ${st.players[st.game.winnerSeat].name}` : 'nije završeno'} ` +
-      `poslije ${turns} poteza (${actions} radnji), zamjena karata: ${st.game.trades}, eliminacija: ${sawElim ? 'da' : 'ne'}`,
+      `poslije ${turns} poteza (${actions} radnji), zamjena karata: ${st.game.trades}, eliminacija: ${sawElim ? 'da' : 'ne'}` +
+      (st.wonBy ? `, pobjeda: ${st.wonBy}` : ''),
   );
   return { game, users, st, bySeat };
 }
@@ -308,6 +349,91 @@ console.log('Istek vremena, predaja, predvorje:');
   check((await db.query('select count(*)::int n from public.games where id = $1', [id])).rows[0].n === 0, 'prazna igra je obrisana');
   const games = await as(uuid(9002), 'select public.my_games()');
   check(Array.isArray(games), 'my_games');
+}
+
+console.log('Tajni zadaci:');
+{
+  // nova igra s 3 igrača (0 poteza), pa se stanje namjesti direktno u bazi
+  const fresh = async (offset) => {
+    const { game, bySeat } = await playGame(3, { maxTurns: 0, offset });
+    const st = await state(bySeat.get(0), game);
+    return { game, bySeat, st };
+  };
+  const setMission = (game, seat, m) => db.query('update public.game_players set mission = $3 where game_id = $1 and seat = $2', [game, seat, m]);
+  const give = (game, seat, ids, armies = 2) =>
+    db.query('update public.game_territories set owner_seat = $2, armies = $4 where game_id = $1 and territory = any($3)', [game, seat, ids, armies]);
+  const done = async (game, seat) => (await db.query('select private.mission_done($1, $2) as d', [game, seat])).rows[0].d;
+  const eff = async (game, seat) => (await db.query('select private.mission_effective($1, $2) as d', [game, seat])).rows[0].d;
+  const region = (r) => MAP.filter((t) => t.region === r).map((t) => t.id);
+
+  // kontinenti: 2 = Sjeverna Amerika + Afrika
+  let { game, bySeat, st } = await fresh(400);
+  await setMission(game, 0, 2);
+  await give(game, 0, region(0));
+  check(!(await done(game, 0)), 'samo Sjeverna Amerika nije dovoljna');
+  await give(game, 0, region(3));
+  check(await done(game, 0), 'Sjeverna Amerika + Afrika');
+  // 0 = Evropa + Južna Amerika + treći kontinent
+  await setMission(game, 0, 0);
+  await give(game, 0, [...region(2), ...region(1)]);
+  check(await done(game, 0), 'Evropa + J. Amerika + (S. Amerika ili Afrika koje već drži)');
+  await give(game, 1, [region(0)[0], region(3)[0]]);
+  check(!(await done(game, 0)), 'Evropa + J. Amerika bez trećeg kontinenta nije dovoljno');
+  // ispunjen zadatak na potezu završava igru (pri postavljanju pojačanja)
+  await give(game, 0, region(3));
+  st = await state(bySeat.get(0), game);
+  check(st.game.currentSeat === 0 && st.game.phase === 'reinforce', 'igrač 0 je na potezu');
+  await as(bySeat.get(0), 'select public.game_place($1, $2, $3)', [game, region(3)[0], 1]);
+  st = await state(bySeat.get(1), game);
+  check(st.game.status === 'finished' && st.game.winnerSeat === 0, 'zadatak ispunjen → pobjeda');
+  check(st.events[0].kind === 'won' && st.events[0].data.mission === 0, 'događaj pobjede sa zadatkom');
+  check(st.players.every((p) => typeof p.mission === 'number'), 'na kraju svi vide zadatke');
+
+  // 24 teritorije i 18 s po 2 armije
+  ({ game, bySeat, st } = await fresh(410));
+  await setMission(game, 0, 7);
+  await give(game, 1, MAP.map((t) => t.id), 1);
+  await give(game, 0, MAP.slice(0, 18).map((t) => t.id), 1);
+  check(!(await done(game, 0)), '18 teritorija s 1 armijom nije dovoljno');
+  await give(game, 0, MAP.slice(0, 18).map((t) => t.id), 2);
+  check(await done(game, 0), '18 teritorija s 2 armije');
+  await setMission(game, 0, 6);
+  check(!(await done(game, 0)), '18 teritorija nije 24');
+  await give(game, 0, MAP.slice(0, 24).map((t) => t.id), 1);
+  check(await done(game, 0), '24 teritorije');
+
+  // uništi boju: meta živa → ne; uništi je neko drugi → 24 teritorije; uništim je ja → pobjeda
+  ({ game, bySeat, st } = await fresh(420));
+  const colorOf = (seat) => st.players.find((p) => p.seat === seat).color;
+  await setMission(game, 0, 8 + colorOf(1));
+  check((await eff(game, 0)) === 8 + colorOf(1) && !(await done(game, 0)), 'meta je živa');
+  await db.query('update public.game_players set alive = false, killed_by = 2 where game_id = $1 and seat = 1', [game]);
+  check((await eff(game, 0)) === 6, 'metu je uništio drugi → 24 teritorije');
+  await db.query('update public.game_players set killed_by = null where game_id = $1 and seat = 1', [game]);
+  check((await eff(game, 0)) === 6, 'meta se predala → 24 teritorije');
+  await db.query('update public.game_players set killed_by = 0 where game_id = $1 and seat = 1', [game]);
+  check((await eff(game, 0)) === 8 + colorOf(1) && (await done(game, 0)), 'metu sam uništio ja → ispunjeno');
+
+  // eliminacija napadom upisuje ko je eliminisao i odmah daje pobjedu po zadatku
+  ({ game, bySeat, st } = await fresh(430));
+  const c2 = st.players.find((p) => p.seat === 2).color;
+  await setMission(game, 0, 8 + c2);
+  await setMission(game, 1, 6);
+  await setMission(game, 2, 7);
+  const [a, b] = (() => { for (const t of MAP) for (const n of t.neighbors) return [t.id, n]; })();
+  await db.query('update public.game_territories set owner_seat = 1, armies = 1 where game_id = $1', [game]);
+  await give(game, 0, [a], 30);
+  await give(game, 2, [b], 1);
+  await db.query("update public.games set phase = 'attack', reinforcements = 0, current_seat = 0 where id = $1", [game]);
+  for (let i = 0; i < 50; i++) {
+    const s = await state(bySeat.get(0), game);
+    if (s.game.status !== 'playing' || s.territories[b][1] === 0) break;
+    await as(bySeat.get(0), 'select public.game_attack($1, $2, $3, 3, true)', [game, a, b]);
+  }
+  st = await state(bySeat.get(1), game);
+  check(st.game.status === 'finished' && st.game.winnerSeat === 0, 'uništena meta → pobjeda po zadatku');
+  check((await db.query('select killed_by from public.game_players where game_id = $1 and seat = 2', [game])).rows[0].killed_by === 0, 'killed_by upisan');
+  console.log('  kontinenti, 24, 18×2, uništi boju: provjereno');
 }
 
 console.log('RLS:');

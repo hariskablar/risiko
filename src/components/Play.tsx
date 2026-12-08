@@ -6,6 +6,7 @@ import {
   CARD_SYMBOLS,
   COLORS,
   NEUTRAL,
+  missionText,
   PHASE_NAMES,
   errorText,
   eventText,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/game';
 import Board, { type Mark } from './Board';
 import { Die, DiceOverlay, type AttackResult, type Roll } from './Dice';
+import { MissionCard, MissionDraw } from './Mission';
 
 type Props = { state: GameState; refresh: () => Promise<void>; live: boolean };
 
@@ -78,6 +80,15 @@ export default function Play({ state, refresh, live }: Props) {
   useEffect(() => {
     prevOwners.current = owners;
   }, [owners]);
+  const [drawMission, setDrawMission] = useState(false);
+  const missionKey = `strat-mission-${g.id}`;
+  useEffect(() => {
+    if (g.status === 'playing' && state.mission && me.alive && !localStorage.getItem(missionKey)) setDrawMission(true);
+  }, [g.status, state.mission, me.alive, missionKey]);
+  const closeMission = useCallback(() => {
+    localStorage.setItem(missionKey, '1');
+    setDrawMission(false);
+  }, [missionKey]);
   const closeRoll = useCallback(() => (setRoll(null), setFrozen(null)), []);
   const unfreeze = useCallback(() => setFrozen(null), []);
 
@@ -271,9 +282,10 @@ export default function Play({ state, refresh, live }: Props) {
   const info = sel !== null ? { t: TERRITORIES[sel], o: owners.get(sel)! } : null;
   const ownerOf = (seat: number | null) => state.players.find((p) => p.seat === seat);
   const winner = g.status === 'finished' ? ownerOf(g.winnerSeat) : undefined;
+  const wonByMission = g.status === 'finished' && state.events.some((e) => e.kind === 'won' && e.data.mission != null);
 
   let instruction: string;
-  if (g.status === 'finished') instruction = winner ? `${winner.name} je osvojio svijet.` : 'Igra je završena.';
+  if (g.status === 'finished') instruction = winner ? (wonByMission ? `${winner.name} je ispunio tajni zadatak.` : `${winner.name} je osvojio svijet.`) : 'Igra je završena.';
   else if (!me.alive) instruction = 'Ispao si iz igre. Možeš pratiti do kraja.';
   else if (!myTurn) instruction = `Na potezu je ${current?.name ?? '…'}. Klikni teritoriju za detalje.`;
   else if (phase === 'reinforce')
@@ -286,6 +298,7 @@ export default function Play({ state, refresh, live }: Props) {
   return (
     <div className="play">
       {roll && <DiceOverlay key={roll.key} roll={roll} players={state.players} onClose={closeRoll} onSettled={unfreeze} />}
+      {drawMission && state.mission && <MissionDraw mission={state.mission} players={state.players} onClose={closeMission} />}
       <header className="topbar">
         <a href="/" className="brand small">
           <span className="brand-mark" aria-hidden>⬢</span> Strat
@@ -352,10 +365,27 @@ export default function Play({ state, refresh, live }: Props) {
             <div className="card winner" style={{ borderColor: COLORS[winner.color].fill }}>
               <div className="trophy">🏆</div>
               <h2>{winner.seat === state.me ? 'Pobijedio si!' : `Pobjednik: ${winner.name}`}</h2>
+              {wonByMission && winner.mission != null && <p className="muted">Ispunjen zadatak: {missionText(winner.mission, state.players)}</p>}
+              <ul className="all-missions">
+                {state.players
+                  .filter((p) => p.mission != null)
+                  .map((p) => (
+                    <li key={p.seat}>
+                      <i className="dot" style={{ background: COLORS[p.color].fill }} />
+                      <span>
+                        <b>{p.name}</b>: {missionText(p.mission!, state.players)}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
               <a className="btn primary" href="/">
                 Nova igra
               </a>
             </div>
+          )}
+
+          {g.status === 'playing' && me.alive && state.mission && (
+            <MissionCard mission={state.mission} me={state.me} owners={shown} players={state.players} />
           )}
 
           <div className="card turn-card">

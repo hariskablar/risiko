@@ -1,7 +1,7 @@
 'use client';
 
 import { supabase } from './supabase';
-import { TERRITORIES } from './map';
+import { REGIONS, TERRITORIES } from './map';
 
 export type Phase = 'reinforce' | 'attack' | 'move' | 'fortify';
 
@@ -15,6 +15,7 @@ export type Player = {
   territories: number;
   armies: number;
   income: number;
+  mission?: number | null; // tuđi zadaci se vide tek na kraju igre
 };
 
 export type GameEvent = { id: number; at: string; seat: number | null; kind: string; data: Record<string, unknown> };
@@ -39,6 +40,8 @@ export type GameState = {
     now: string;
   };
   me: number;
+  // id = izvučeni zadatak, effective = zadatak koji važi (npr. 6 kad metu uništi neko drugi)
+  mission: { id: number; effective: number } | null;
   players: Player[];
   territories: [number, number | null, number][];
   cards: { id: string; symbol: number }[];
@@ -155,8 +158,71 @@ export function eventText(e: GameEvent, players: Player[]): string | null {
     case 'timeout':
       return `${who(e.seat)}: isteklo vrijeme za potez.`;
     case 'won':
-      return `${who(e.seat)} je pobijedio!`;
+      return d.mission != null ? `${who(e.seat)} je ispunio tajni zadatak i pobijedio!` : `${who(e.seat)} je pobijedio!`;
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------- tajni zadaci
+// Isti spisak i pravila kao u supabase/migrations/0005_missions.sql (provjerava ih server).
+type RegionMission = { regions: number[]; extra?: boolean };
+const REGION_MISSIONS: RegionMission[] = [
+  { regions: [2, 1], extra: true },
+  { regions: [2, 5], extra: true },
+  { regions: [0, 3] },
+  { regions: [0, 5] },
+  { regions: [4, 1] },
+  { regions: [4, 3] },
+];
+
+// nazivi kontinenata u akuzativu ("Osvoji Evropu")
+const REGION_ACC = ['Sjevernu Ameriku', 'Južnu Ameriku', 'Evropu', 'Afriku', 'Aziju', 'Okeaniju'];
+
+const colorPlural = (color: number) => COLORS[color].name.toLowerCase().replace(/a$/, 'e');
+
+export function missionText(id: number, players: Player[] = []): string {
+  if (id < 6) {
+    const m = REGION_MISSIONS[id];
+    const names = m.regions.map((r) => REGION_ACC[r]);
+    return m.extra ? `Osvoji ${names.join(' i ')}, te još jedan kontinent po izboru.` : `Osvoji ${names.join(' i ')}.`;
+  }
+  if (id === 6) return 'Osvoji 24 teritorije.';
+  if (id === 7) return 'Osvoji 18 teritorija i drži na svakoj najmanje 2 armije.';
+  const target = players.find((p) => p.color === id - 8);
+  return `Uništi ${colorPlural(id - 8)} armije${target ? ` (${target.name})` : ''}.`;
+}
+
+export const MISSION_FALLBACK = 'Ako ih uništi neko drugi ili se predaju, zadatak postaje: osvoji 24 teritorije.';
+
+export type MissionStep = { label: string; done: boolean };
+
+/** Napredak prema zadatku koji važi, iz stanja na mapi. */
+export function missionProgress(
+  effective: number,
+  me: number,
+  owners: Map<number, { owner: number | null; armies: number }>,
+  players: Player[],
+): MissionStep[] {
+  const mine = [...owners].filter(([, o]) => o.owner === me);
+  const owned = (r: number) => TERRITORIES.filter((t) => t.region === r && owners.get(t.id)?.owner === me).length;
+  const total = (r: number) => TERRITORIES.filter((t) => t.region === r).length;
+  if (effective < 6) {
+    const m = REGION_MISSIONS[effective];
+    const steps = m.regions.map((r) => ({ label: `${REGIONS[r].name} ${owned(r)}/${total(r)}`, done: owned(r) === total(r) }));
+    if (m.extra) {
+      const other = REGIONS.filter((r) => !m.regions.includes(r.id));
+      const best = other.reduce((b, r) => (owned(r.id) / total(r.id) > owned(b.id) / total(b.id) ? r : b), other[0]);
+      steps.push({ label: `Još jedan kontinent (najbliže: ${best.name} ${owned(best.id)}/${total(best.id)})`, done: other.some((r) => owned(r.id) === total(r.id)) });
+    }
+    return steps;
+  }
+  if (effective === 6) return [{ label: `Teritorije ${mine.length}/24`, done: mine.length >= 24 }];
+  if (effective === 7) {
+    const n = mine.filter(([, o]) => o.armies >= 2).length;
+    return [{ label: `Teritorije s 2+ armije ${n}/18`, done: n >= 18 }];
+  }
+  const target = players.find((p) => p.color === effective - 8);
+  if (!target) return [];
+  return [{ label: target.alive ? `${target.name}: još ${target.territories} teritorija` : `${target.name} je uništen`, done: !target.alive }];
 }

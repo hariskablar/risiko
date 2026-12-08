@@ -172,7 +172,8 @@ export default function Home() {
               armije (4, 6, 8, 10, 12, 15, pa +5). S 5 karata zamjena je obavezna.
             </li>
             <li>
-              <b>Pobjeda:</b> ostani jedini igrač na mapi.
+              <b>Pobjeda:</b> na početku svako izvuče tajni zadatak (npr. osvoji dva kontinenta, 24 teritorije ili uništi drugu boju).
+              Pobjeđuje prvi koji ispuni svoj zadatak na svom potezu, ili ko ostane jedini na mapi.
             </li>
           </ol>
           <div className="regions">

@@ -1,4 +1,4 @@
-// Piše supabase/migrations/0002_map.sql i supabase/setup.sql (0001 + 0002 u jednom fajlu za SQL Editor)
+// Piše supabase/migrations/0002_map.sql, 0003, 0004 i supabase/setup.sql (0001 + 0002 + 0005 u jednom fajlu za SQL Editor)
 // iz src/lib/map.ts. Pokreni poslije svake izmjene mape: node scripts/gen-map-sql.ts
 import { readFileSync, writeFileSync } from 'node:fs';
 import { REGIONS, TERRITORIES } from '../src/lib/map.ts';
@@ -49,9 +49,10 @@ writeFileSync(
   ].join('\n'),
 );
 const schema = readFileSync(new URL('../supabase/migrations/0001_strat.sql', import.meta.url), 'utf8');
+const missions = readFileSync(new URL('../supabase/migrations/0005_missions.sql', import.meta.url), 'utf8');
 writeFileSync(
   new URL('../supabase/setup.sql', import.meta.url),
-  '-- Strat: cijela baza u jednom fajlu (0001 + 0002). Zalijepi u Supabase → SQL Editor → Run.\n' +
-    '-- Generisano skriptom scripts/gen-map-sql.ts.\n\n' + schema + '\n' + map,
+  '-- Strat: cijela baza u jednom fajlu (0001 + 0002 + 0005). Zalijepi u Supabase → SQL Editor → Run.\n' +
+    '-- Generisano skriptom scripts/gen-map-sql.ts.\n\n' + schema + '\n' + map + '\n' + missions,
 );
 console.log(`Mapa: ${REGIONS.length} oblasti, ${TERRITORIES.length} teritorija.`);
