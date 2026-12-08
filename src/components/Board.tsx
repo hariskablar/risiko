@@ -1,8 +1,9 @@
 'use client';
 
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MAP_HEIGHT, MAP_WIDTH, REGIONS, SEA_LINKS, TERRITORIES } from '@/lib/map';
 import { COLORS, NEUTRAL, type Player } from '@/lib/game';
+import { TANK_RATIO, useTankHref } from '@/lib/tank';
 
 export type Mark = 'selected' | 'target' | 'dim' | 'from' | 'to' | undefined;
 
@@ -12,37 +13,119 @@ type Props = {
   marks: Map<number, Mark>;
   lastAttack?: { from: number; to: number; won: boolean } | null;
   onPick?: (id: number) => void;
+  convoys?: Convoy[];
+  onConvoyDone?: (key: string) => void;
 };
+
+/** Armije koje prelaze s teritorije na teritoriju (tenkovi voze jedan za drugim). */
+export type Convoy = { key: string; from: number; to: number; n: number; color: string };
 
 // Označene teritorije se crtaju zadnje, da im okvir ne prekrije susjed.
 const ORDER: Record<string, number> = { dim: 0, undefined: 1, target: 2, from: 3, to: 3, selected: 4 };
 
 const MAX_ZOOM = 6;
 
-// tenkići uz broj armija: 1 (do 4), 2 (5–9) ili 3 (10+)
+// tenkovi uz broj armija: po jedan za svaku armiju, najviše 4
 const TANK_W = 17;
-const TANK_H = 10.5;
-const TANK_STEP = 12.5; // pomak svakog sljedećeg tenka
-const tanksFor = (armies: number) => (armies >= 10 ? 3 : armies >= 5 ? 2 : 1);
+const TANK_H = TANK_W * TANK_RATIO;
+const TANK_STEP = 9; // pomak svakog sljedećeg tenka (preklapaju se)
+export const MAX_TANKS = 4;
 
 function ArmyBadge({ x, y, armies, color }: { x: number; y: number; armies: number; color: string }) {
-  const n = tanksFor(armies);
+  const n = Math.min(armies, MAX_TANKS);
   const tanksW = TANK_W + (n - 1) * TANK_STEP;
   const textW = String(armies).length * 6.6;
-  const w = 5 + tanksW + 3 + textW + 6;
+  const w = 4 + tanksW + 3 + textW + 6;
   const left = x - w / 2;
+  const href = useTankHref(color);
   return (
     <g className="army-badge">
       <rect x={left} y={y - 10} width={w} height={20} rx={10} className="army-bg" />
-      {Array.from({ length: n }, (_, i) => (
-        <use key={i} href="#tank" x={left + 5 + i * TANK_STEP} y={y - TANK_H / 2 - 0.5} width={TANK_W} height={TANK_H} fill={color} />
+      {/* zadnji tenk se crta prvi, prednji (lijevi) preko njega */}
+      {Array.from({ length: n }, (_, k) => n - 1 - k).map((i) => (
+        <image key={i} href={href} x={left + 4 + i * TANK_STEP} y={y - TANK_H / 2 + 0.5} width={TANK_W} height={TANK_H} />
       ))}
-      <text x={left + 5 + tanksW + 3 + textW / 2} y={y + 4} className="army">
+      <text x={left + 4 + tanksW + 3 + textW / 2} y={y + 4} className="army">
         {armies}
       </text>
     </g>
   );
 }
+
+const CONVOY_W = 24; // tenk u pokretu je malo veći
+const CONVOY_DUR = 1300;
+const CONVOY_GAP = 420; // razmak polazaka
+
+/** Kolona tenkova od jedne do druge teritorije; javlja koliko je armija krenulo i stiglo. */
+function ConvoyRun({ c, onProgress }: { c: Convoy; onProgress: (key: string, sent: number, arrived: number) => void }) {
+  const refs = useRef<(SVGGElement | null)[]>([]);
+  const k = Math.min(c.n, MAX_TANKS);
+  const from = TERRITORIES[c.from];
+  const to = TERRITORIES[c.to];
+  let [x1, y1, x2, y2] = [from.x, from.y - 14, to.x, to.y - 14];
+  // Aljaska – Kamčatka: preko ruba mape
+  const wrap = Math.abs(x2 - x1) > MAP_WIDTH / 2;
+  if (wrap) x2 += x2 > x1 ? -MAP_WIDTH : MAP_WIDTH;
+  const right = x2 > x1;
+
+  useEffect(() => {
+    // armije se dijele na tenkove (npr. 7 armija = 4 tenka: 2+2+2+1)
+    const share = Array.from({ length: k }, (_, i) => Math.floor(c.n / k) + (i < c.n % k ? 1 : 0));
+    let sent = 0;
+    let arrived = 0;
+    let alive = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const tx = (x: number, y: number) => ({ transform: `translate(${x}px, ${y}px)` });
+    const frames: Keyframe[] = [];
+    if (wrap) {
+      const edge = right ? MAP_WIDTH : 0;
+      const t = (edge - x1) / (x2 - x1);
+      const ye = y1 + (y2 - y1) * t;
+      const back = right ? -MAP_WIDTH : MAP_WIDTH;
+      frames.push({ ...tx(x1, y1), offset: 0 }, { ...tx(edge + (right ? 20 : -20), ye), offset: t }, { ...tx(edge + back - (right ? 20 : -20), ye), offset: t }, { ...tx(x2 + back, y2), offset: 1 });
+    } else frames.push(tx(x1, y1), tx(x2, y2));
+    const anims = refs.current.map((el, i) => {
+      if (!el) return null;
+      const a = el.animate(frames, { duration: CONVOY_DUR, delay: i * CONVOY_GAP, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'both' });
+      timers.push(
+        setTimeout(() => {
+          sent += share[i];
+          onProgress(c.key, sent, arrived);
+        }, i * CONVOY_GAP),
+      );
+      a.finished
+        .then(() => {
+          if (!alive) return;
+          arrived += share[i];
+          onProgress(c.key, sent, arrived);
+        })
+        .catch(() => undefined);
+      return a;
+    });
+    return () => {
+      alive = false;
+      timers.forEach(clearTimeout);
+      anims.forEach((a) => a?.cancel());
+    };
+    // kolona se pokreće jednom po ključu
+  }, [c.key]);
+
+  const href = useTankHref(c.color);
+  const h = CONVOY_W * TANK_RATIO;
+  return (
+    <g className="convoy" aria-hidden>
+      {Array.from({ length: k }, (_, i) => (
+        <g key={i} ref={(el) => void (refs.current[i] = el)} style={{ transform: `translate(${x1}px, ${y1}px)` }}>
+          <g className="convoy-tank" style={{ animationDelay: `${-i * 90}ms` }}>
+            <ellipse cx={0} cy={h * 0.32} rx={CONVOY_W * 0.42} ry={h * 0.16} className="convoy-dust" />
+            <image href={href} x={-CONVOY_W / 2} y={-h / 2} width={CONVOY_W} height={h} transform={right ? 'scale(-1,1)' : undefined} />
+          </g>
+        </g>
+      ))}
+    </g>
+  );
+}
+
 const DRAG_PX = 5; // pomak nakon kojeg klik postaje povlačenje
 
 type View = { x: number; y: number; w: number };
@@ -217,13 +300,38 @@ function usePanZoom() {
   return { svgRef, zoomBy, reset };
 }
 
-function Board({ owners, players, marks, lastAttack, onPick }: Props) {
+function Board({ owners: real, players, marks, lastAttack, onPick, convoys = [], onConvoyDone }: Props) {
   const { svgRef, zoomBy, reset } = usePanZoom();
   const colorOf = (seat: number | null) => {
     if (seat === null) return NEUTRAL;
     const p = players.find((x) => x.seat === seat);
     return p ? COLORS[p.color].fill : NEUTRAL;
   };
+  // dok kolona vozi, izvor još drži armije koje nisu krenule, a cilj dobija samo one koje su stigle
+  const [progress, setProgress] = useState<Record<string, { sent: number; arrived: number }>>({});
+  const onProgress = useCallback(
+    (key: string, sent: number, arrived: number) => {
+      setProgress((p) => ({ ...p, [key]: { sent, arrived } }));
+      const c = convoyRef.current.find((x) => x.key === key);
+      if (c && arrived >= c.n) onConvoyDone?.(key);
+    },
+    [onConvoyDone],
+  );
+  const convoyRef = useRef(convoys);
+  convoyRef.current = convoys;
+  const owners = useMemo(() => {
+    if (!convoys.length) return real;
+    const m = new Map(real);
+    for (const c of convoys) {
+      const p = progress[c.key] ?? { sent: 0, arrived: 0 };
+      const a = m.get(c.from);
+      const b = m.get(c.to);
+      if (a) m.set(c.from, { ...a, armies: a.armies + c.n - p.sent });
+      if (b) m.set(c.to, { ...b, armies: b.armies - (c.n - p.arrived) });
+    }
+    return m;
+  }, [real, convoys, progress]);
+
   const sorted = [...TERRITORIES].sort((a, b) => ORDER[String(marks.get(a.id))] - ORDER[String(marks.get(b.id))]);
 
   return (
@@ -247,20 +355,6 @@ function Board({ owners, players, marks, lastAttack, onPick }: Props) {
           <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill="#fff" />
           </marker>
-          <symbol id="tank" viewBox="0 0 26 16">
-            <rect x="1" y="10" width="24" height="5.5" rx="2.75" fill="#141c26" />
-            <g fill="#c9d2dc">
-              <circle cx="5" cy="12.75" r="1.3" />
-              <circle cx="10.3" cy="12.75" r="1.3" />
-              <circle cx="15.6" cy="12.75" r="1.3" />
-              <circle cx="21" cy="12.75" r="1.3" />
-            </g>
-            <g stroke="rgba(0,0,0,.55)" strokeWidth="0.8">
-              <rect x="3" y="7" width="20" height="4" rx="1.2" />
-              <rect x="16" y="4.1" width="9.5" height="2" rx="1" />
-              <rect x="7.5" y="2.5" width="10" height="5.5" rx="2.2" />
-            </g>
-          </symbol>
         </defs>
         <rect width={MAP_WIDTH} height={MAP_HEIGHT} fill="url(#waves)" />
 
@@ -297,7 +391,7 @@ function Board({ owners, players, marks, lastAttack, onPick }: Props) {
             const o = owners.get(t.id);
             return (
               <g key={t.id} className={marks.get(t.id) === 'dim' ? 'dim' : undefined}>
-                {o && (
+                {o && o.armies > 0 && (
                   <ArmyBadge x={t.x} y={t.y - 14} armies={o.armies} color={colorOf(o.owner)} />
                 )}
                 <text x={t.x} y={t.y + 5} className="tname">
@@ -330,6 +424,9 @@ function Board({ owners, players, marks, lastAttack, onPick }: Props) {
             />
           );
         })()}
+        {convoys.map((c) => (
+          <ConvoyRun key={c.key} c={c} onProgress={onProgress} />
+        ))}
       </svg>
     </div>
   );

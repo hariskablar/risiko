@@ -15,9 +15,10 @@ import {
   validSet,
   type GameState,
 } from '@/lib/game';
-import Board, { type Mark } from './Board';
+import Board, { type Convoy, type Mark } from './Board';
 import { Die, DiceOverlay, type AttackResult, type Roll } from './Dice';
 import { MissionCard, MissionDraw } from './Mission';
+import { Victory } from './Victory';
 
 type Props = { state: GameState; refresh: () => Promise<void>; live: boolean };
 
@@ -90,7 +91,29 @@ export default function Play({ state, refresh, live }: Props) {
     setDrawMission(false);
   }, [missionKey]);
   const closeRoll = useCallback(() => (setRoll(null), setFrozen(null)), []);
-  const unfreeze = useCallback(() => setFrozen(null), []);
+
+  // kolone tenkova koje se voze po mapi
+  const [convoys, setConvoys] = useState<Convoy[]>([]);
+  const colorOfSeat = useCallback(
+    (seat: number | null) => {
+      const p = state.players.find((x) => x.seat === seat);
+      return p ? COLORS[p.color].fill : NEUTRAL;
+    },
+    [state.players],
+  );
+  const addConvoy = useCallback((c: Convoy) => {
+    if (c.n > 0) setConvoys((cs) => [...cs.filter((x) => x.key !== c.key), c]);
+  }, []);
+  const endConvoy = useCallback((key: string) => setConvoys((cs) => cs.filter((x) => x.key !== key)), []);
+
+  // kad padnu kocke osvajanja, armije napadača uđu u osvojenu teritoriju
+  const rollRef = useRef(roll);
+  rollRef.current = roll;
+  const unfreeze = useCallback(() => {
+    setFrozen(null);
+    const r = rollRef.current;
+    if (r?.result?.won) addConvoy({ key: `c${r.result.id ?? r.key}`, from: r.from, to: r.to, n: r.result.last.a.length, color: colorOfSeat(r.seat) });
+  }, [addConvoy, colorOfSeat]);
 
   // novi potez ili faza: poništi izbor
   useEffect(() => {
@@ -248,6 +271,32 @@ export default function Play({ state, refresh, live }: Props) {
     );
   }, [lastAttack, roll]);
 
+  // premještanje na kraju poteza (moje ili tuđe): tenkovi voze jedan za drugim
+  const lastFortify = useMemo(() => state.events.find((e) => e.kind === 'fortify'), [state.events]);
+  const seenFortify = useRef(lastFortify?.id);
+  useLayoutEffect(() => {
+    if (!lastFortify || lastFortify.id === seenFortify.current) return;
+    seenFortify.current = lastFortify.id;
+    const d = lastFortify.data as { from: number; to: number; n: number };
+    addConvoy({ key: `f${lastFortify.id}`, from: d.from, to: d.to, n: d.n, color: colorOfSeat(lastFortify.seat) });
+  }, [lastFortify, addConvoy, colorOfSeat]);
+
+  // dodatne armije poslije osvajanja (faza "move")
+  const pendingRef = useRef<{ from: number; to: number; armies: number } | null>(null);
+  useLayoutEffect(() => {
+    const p = g.pending;
+    if (p) {
+      const cur = pendingRef.current;
+      if (!cur || cur.from !== p.from || cur.to !== p.to) pendingRef.current = { from: p.from, to: p.to, armies: owners.get(p.to)?.armies ?? 0 };
+      return;
+    }
+    const prev = pendingRef.current;
+    pendingRef.current = null;
+    if (!prev) return;
+    const n = (owners.get(prev.to)?.armies ?? 0) - prev.armies;
+    addConvoy({ key: `m${prev.from}-${prev.to}-${g.turn}-${Date.now()}`, from: prev.from, to: prev.to, n, color: colorOfSeat(g.currentSeat) });
+  }, [g.pending, owners, g.turn, g.currentSeat, addConvoy, colorOfSeat]);
+
   // poslije osvajanja ostaje izabrana nova teritorija ako može dalje napadati (efekt iznad)
 
   const marks = useMemo(() => {
@@ -284,6 +333,25 @@ export default function Play({ state, refresh, live }: Props) {
   const winner = g.status === 'finished' ? ownerOf(g.winnerSeat) : undefined;
   const wonByMission = g.status === 'finished' && state.events.some((e) => e.kind === 'won' && e.data.mission != null);
 
+  // ekran pobjede: jednom po igri na ovom uređaju, tek kad padnu kocke odlučujućeg napada
+  const [victory, setVictory] = useState(false);
+  const victoryKey = `strat-victory-${g.id}`;
+  useEffect(() => {
+    if (g.status !== 'finished' || !winner || frozen || victory || localStorage.getItem(victoryKey)) return;
+    const t = setTimeout(
+      () => {
+        setRoll(null);
+        setVictory(true);
+      },
+      roll ? 1500 : 300,
+    );
+    return () => clearTimeout(t);
+  }, [g.status, winner, frozen, victory, roll, victoryKey]);
+  const closeVictory = useCallback(() => {
+    localStorage.setItem(victoryKey, '1');
+    setVictory(false);
+  }, [victoryKey]);
+
   let instruction: string;
   if (g.status === 'finished') instruction = winner ? (wonByMission ? `${winner.name} je ispunio tajni zadatak.` : `${winner.name} je osvojio svijet.`) : 'Igra je završena.';
   else if (!me.alive) instruction = 'Ispao si iz igre. Možeš pratiti do kraja.';
@@ -298,6 +366,21 @@ export default function Play({ state, refresh, live }: Props) {
   return (
     <div className="play">
       {roll && <DiceOverlay key={roll.key} roll={roll} players={state.players} onClose={closeRoll} onSettled={unfreeze} />}
+      {victory && winner && (
+        <Victory
+          won={winner.seat === state.me}
+          winnerName={winner.name}
+          color={COLORS[winner.color].fill}
+          detail={
+            wonByMission && winner.mission != null
+              ? `Ispunjen tajni zadatak: ${missionText(winner.mission, state.players)}`
+              : winner.seat === state.me
+                ? 'Ostao si jedini na mapi.'
+                : 'Ostao je jedini na mapi.'
+          }
+          onClose={closeVictory}
+        />
+      )}
       {drawMission && state.mission && <MissionDraw mission={state.mission} players={state.players} onClose={closeMission} />}
       <header className="topbar">
         <a href="/" className="brand small">
@@ -345,6 +428,8 @@ export default function Play({ state, refresh, live }: Props) {
             marks={marks}
             lastAttack={frozen && roll ? { from: roll.from, to: roll.to, won: false } : lastAttack}
             onPick={onPick}
+            convoys={convoys}
+            onConvoyDone={endConvoy}
           />
           <div className="legend">
             {REGIONS.map((r) => {

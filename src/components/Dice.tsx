@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { COLORS, NEUTRAL, territoryName, type Player } from '@/lib/game';
+import { Battle } from './Battle';
 
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
@@ -106,6 +107,8 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
   const att = pl(roll.seat);
   const def = pl(roll.defender);
   const col = (p?: Player) => (p ? COLORS[p.color].fill : NEUTRAL);
+  // gubici zadnjeg bacanja, za tenkove na bojnom polju
+  const aLost = settled ? Array.from({ length: pairs }, (_, i) => a[i] > d[i]).filter((w) => !w).length : 0;
 
   return (
     <div className="dice-overlay" onClick={onClose} role="dialog" aria-live="polite" aria-label="Bacanje kocki">
@@ -113,6 +116,13 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
         <button type="button" className="dice-close" onClick={onClose} aria-label="Zatvori" title="Zatvori (Esc)">
           ×
         </button>
+        <Battle
+          nA={a.length}
+          nD={d.length}
+          aColor={col(att)}
+          dColor={col(def)}
+          result={settled ? { aLost, dLost: pairs - aLost, won: r!.won } : null}
+        />
         <div className="dice-sides">
           <div className="side-col">
             <div className="side-name" style={{ color: col(att) }}>
