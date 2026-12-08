@@ -18,6 +18,31 @@ type Props = {
 const ORDER: Record<string, number> = { dim: 0, undefined: 1, target: 2, from: 3, to: 3, selected: 4 };
 
 const MAX_ZOOM = 6;
+
+// tenkići uz broj armija: 1 (do 4), 2 (5–9) ili 3 (10+)
+const TANK_W = 17;
+const TANK_H = 10.5;
+const TANK_STEP = 12.5; // pomak svakog sljedećeg tenka
+const tanksFor = (armies: number) => (armies >= 10 ? 3 : armies >= 5 ? 2 : 1);
+
+function ArmyBadge({ x, y, armies, color }: { x: number; y: number; armies: number; color: string }) {
+  const n = tanksFor(armies);
+  const tanksW = TANK_W + (n - 1) * TANK_STEP;
+  const textW = String(armies).length * 6.6;
+  const w = 5 + tanksW + 3 + textW + 6;
+  const left = x - w / 2;
+  return (
+    <g className="army-badge">
+      <rect x={left} y={y - 10} width={w} height={20} rx={10} className="army-bg" />
+      {Array.from({ length: n }, (_, i) => (
+        <use key={i} href="#tank" x={left + 5 + i * TANK_STEP} y={y - TANK_H / 2 - 0.5} width={TANK_W} height={TANK_H} fill={color} />
+      ))}
+      <text x={left + 5 + tanksW + 3 + textW / 2} y={y + 4} className="army">
+        {armies}
+      </text>
+    </g>
+  );
+}
 const DRAG_PX = 5; // pomak nakon kojeg klik postaje povlačenje
 
 type View = { x: number; y: number; w: number };
@@ -222,6 +247,20 @@ function Board({ owners, players, marks, lastAttack, onPick }: Props) {
           <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill="#fff" />
           </marker>
+          <symbol id="tank" viewBox="0 0 26 16">
+            <rect x="1" y="10" width="24" height="5.5" rx="2.75" fill="#141c26" />
+            <g fill="#c9d2dc">
+              <circle cx="5" cy="12.75" r="1.3" />
+              <circle cx="10.3" cy="12.75" r="1.3" />
+              <circle cx="15.6" cy="12.75" r="1.3" />
+              <circle cx="21" cy="12.75" r="1.3" />
+            </g>
+            <g stroke="rgba(0,0,0,.55)" strokeWidth="0.8">
+              <rect x="3" y="7" width="20" height="4" rx="1.2" />
+              <rect x="16" y="4.1" width="9.5" height="2" rx="1" />
+              <rect x="7.5" y="2.5" width="10" height="5.5" rx="2.2" />
+            </g>
+          </symbol>
         </defs>
         <rect width={MAP_WIDTH} height={MAP_HEIGHT} fill="url(#waves)" />
 
@@ -259,12 +298,7 @@ function Board({ owners, players, marks, lastAttack, onPick }: Props) {
             return (
               <g key={t.id} className={marks.get(t.id) === 'dim' ? 'dim' : undefined}>
                 {o && (
-                  <>
-                    <circle cx={t.x} cy={t.y - 14} r={10} className="army-bg" />
-                    <text x={t.x} y={t.y - 10} className="army">
-                      {o.armies}
-                    </text>
-                  </>
+                  <ArmyBadge x={t.x} y={t.y - 14} armies={o.armies} color={colorOf(o.owner)} />
                 )}
                 <text x={t.x} y={t.y + 5} className="tname">
                   {t.short}
