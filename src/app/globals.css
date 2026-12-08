@@ -801,6 +801,7 @@ input[type='range'] {
   }
 }
 .dice-panel {
+  position: relative;
   cursor: default;
   background: var(--card);
   border: 2px solid var(--line);
@@ -865,14 +866,23 @@ input[type='range'] {
   margin: 3px;
 }
 .dice-overlay .die.tumbling {
-  animation: tumble 0.36s linear infinite;
+  animation: tumble 0.5s linear infinite;
 }
 .dice-overlay .die.tumbling:nth-child(2) {
-  animation-duration: 0.31s;
+  animation-duration: 0.44s;
   animation-direction: reverse;
 }
 .dice-overlay .die.tumbling:nth-child(3) {
-  animation-duration: 0.42s;
+  animation-duration: 0.58s;
+}
+.dice-overlay .die.tumbling.slow {
+  animation-duration: 1.1s;
+}
+.dice-overlay .die.tumbling.slow:nth-child(2) {
+  animation-duration: 1s;
+}
+.dice-overlay .die.tumbling.slow:nth-child(3) {
+  animation-duration: 1.25s;
 }
 .dice-overlay .die.win,
 .dice-overlay .die.lose,
@@ -925,6 +935,43 @@ input[type='range'] {
 }
 .dice-panel.won .dice-verdict {
   color: var(--accent);
+}
+.dice-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.dice-close:hover {
+  background: var(--bg2);
+  color: var(--text);
+}
+.dice-footer {
+  margin-top: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.dice-timer {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: shrink linear forwards;
+}
+@keyframes shrink {
+  to {
+    transform: scaleX(0);
+  }
 }
 .dice-verdict small {
   color: var(--muted);

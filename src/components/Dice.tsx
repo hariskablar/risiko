@@ -36,9 +36,9 @@ export type Roll = {
   result: AttackResult | null;
 };
 
-const MIN_ROLL_MS = 1100; // kocke se vrte najmanje ovoliko
-const SHOW_MS = 2600; // rezultat ostaje na ekranu
-const GIVE_UP_MS = 10000; // ako rezultat nikad ne stigne
+const MIN_ROLL_MS = 5000; // kocke se vrte najmanje ovoliko
+const SHOW_MS = 10000; // rezultat ostaje na ekranu
+const GIVE_UP_MS = 20000; // ako rezultat nikad ne stigne
 
 const rnd = () => 1 + Math.floor(Math.random() * 6);
 
@@ -47,19 +47,36 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
   const [minDone, setMinDone] = useState(false);
   const settled = minDone && roll.result !== null;
 
+  const [started] = useState(() => Date.now());
+  const [slow, setSlow] = useState(false);
+
   useEffect(() => {
     const t = setTimeout(() => setMinDone(true), MIN_ROLL_MS);
-    const g = setTimeout(onClose, GIVE_UP_MS);
-    return () => (clearTimeout(t), clearTimeout(g));
-  }, [onClose]);
+    return () => clearTimeout(t);
+  }, []);
 
+  // odustani samo ako rezultat nikako ne stiže
+  useEffect(() => {
+    if (settled) return;
+    const g = setTimeout(onClose, GIVE_UP_MS);
+    return () => clearTimeout(g);
+  }, [settled, onClose]);
+
+  // lica se mijenjaju sve sporije, kao kocka koja se smiruje
   useEffect(() => {
     if (settled) return;
     const nA = roll.result?.last.a.length ?? roll.nA;
     const nD = roll.result?.last.d.length ?? roll.nD;
-    const t = setInterval(() => setFaces({ a: Array.from({ length: nA }, rnd), d: Array.from({ length: nD }, rnd) }), 90);
-    return () => clearInterval(t);
-  }, [settled, roll.result, roll.nA, roll.nD]);
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setFaces({ a: Array.from({ length: nA }, rnd), d: Array.from({ length: nD }, rnd) });
+      const f = Math.min(1, (Date.now() - started) / MIN_ROLL_MS);
+      setSlow(f > 0.6);
+      t = setTimeout(tick, 80 + 340 * f * f);
+    };
+    t = setTimeout(tick, 80);
+    return () => clearTimeout(t);
+  }, [settled, roll.result, roll.nA, roll.nD, started]);
 
   useEffect(() => {
     if (!settled) return;
@@ -79,7 +96,7 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
   const d = settled ? [...r!.last.d].sort((x, y) => y - x) : faces.d;
   const pairs = Math.min(a.length, d.length);
   const outcome = (side: 'a' | 'd', i: number) => {
-    if (!settled || i >= pairs) return settled ? 'idle' : 'tumbling';
+    if (!settled || i >= pairs) return settled ? 'idle' : slow ? 'tumbling slow' : 'tumbling';
     const aWins = a[i] > d[i];
     return (side === 'a') === aWins ? 'win' : 'lose';
   };
@@ -92,6 +109,9 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
   return (
     <div className="dice-overlay" onClick={onClose} role="dialog" aria-live="polite" aria-label="Bacanje kocki">
       <div className={`dice-panel ${settled ? (r!.won ? 'won' : 'done') : ''}`} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dice-close" onClick={onClose} aria-label="Zatvori" title="Zatvori (Esc)">
+          ×
+        </button>
         <div className="dice-sides">
           <div className="side-col">
             <div className="side-name" style={{ color: col(att) }}>
@@ -131,6 +151,14 @@ export function DiceOverlay({ roll, players, onClose, onSettled }: { roll: Roll;
                   : 'Neriješeno — obje strane gube.'}
           {settled && r!.rounds > 1 && <small> · {r!.rounds} bacanja (prikazano zadnje)</small>}
         </div>
+        {settled && (
+          <div className="dice-footer">
+            <div className="dice-timer" style={{ animationDuration: `${SHOW_MS}ms` }} />
+            <button type="button" className="btn sm" onClick={onClose}>
+              Zatvori
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
